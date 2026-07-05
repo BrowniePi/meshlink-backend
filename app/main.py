@@ -1,5 +1,7 @@
 from fastapi import FastAPI
 
+from .tickets.router import router as tickets_router
+
 
 def create_app() -> FastAPI:
     app = FastAPI(
@@ -13,6 +15,8 @@ def create_app() -> FastAPI:
     @app.get("/health")
     def health() -> dict:
         return {"status": "ok"}
+
+    app.include_router(tickets_router)
 
     return app
 
