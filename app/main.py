@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from .attestation.router import router as attestation_router
 from .tickets.router import router as tickets_router
 
 
@@ -17,6 +18,7 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(tickets_router)
+    app.include_router(attestation_router)
 
     return app
 
