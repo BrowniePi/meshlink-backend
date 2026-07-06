@@ -23,7 +23,7 @@ pip install -e ".[dev]"
 ## Run locally
 
 ```
-uvicorn app.main:app --reload
+uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
 Interactive OpenAPI docs at http://127.0.0.1:8000/docs.

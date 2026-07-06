@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import FastAPI
 
 from .attestation.router import router as attestation_router
@@ -6,6 +8,10 @@ from .tickets.router import router as tickets_router
 
 
 def create_app() -> FastAPI:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     app = FastAPI(
         title="meshlink-backend",
         description="MeshLink ticketing + attestation backend (Phase 5). "
