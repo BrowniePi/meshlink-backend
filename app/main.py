@@ -3,6 +3,7 @@ import logging
 from fastapi import FastAPI
 
 from .attestation.router import router as attestation_router
+from .dashboard.router import router as dashboard_router
 from .heartbeat.router import router as heartbeat_router
 from .tickets.router import router as tickets_router
 
@@ -27,6 +28,7 @@ def create_app() -> FastAPI:
     app.include_router(tickets_router)
     app.include_router(attestation_router)
     app.include_router(heartbeat_router)
+    app.include_router(dashboard_router)
 
     return app
 

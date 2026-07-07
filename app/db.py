@@ -18,11 +18,18 @@ CREATE TABLE IF NOT EXISTS heartbeats (
     connected_phone_count INTEGER NOT NULL,
     zone_id               INTEGER NOT NULL,
     batman_peer_count     INTEGER NOT NULL,
+    phone_telemetry       TEXT,
     received_at           INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_heartbeats_node_time
     ON heartbeats (node_id, received_at DESC);
 """
+
+# Additive columns for databases created before the column existed. Each runs
+# once and then fails with "duplicate column name" forever after — ignored.
+_MIGRATIONS = [
+    "ALTER TABLE heartbeats ADD COLUMN phone_telemetry TEXT",  # Phase 7
+]
 
 
 def connect() -> sqlite3.Connection:
@@ -33,4 +40,9 @@ def connect() -> sqlite3.Connection:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA)
+    for migration in _MIGRATIONS:
+        try:
+            conn.execute(migration)
+        except sqlite3.OperationalError:
+            pass  # column already there (fresh schema or migrated earlier)
     return conn
