@@ -8,6 +8,7 @@ dependencies = [
     "uvicorn>=0.30",
     "pyjwt>=2.9",
     "cryptography>=43",
+    "psycopg[binary]>=3.2",
 ]
 
 [tool.setuptools.packages.find]

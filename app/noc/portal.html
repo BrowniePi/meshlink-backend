@@ -202,6 +202,8 @@
     <div class="pill"><span id="stat-phones">— phones</span></div>
     <div class="pill"><span id="stat-delivery">—% delivery</span></div>
     <button class="tool" id="btn-db" title="Ticket &amp; attestation audit log">▦ Database</button>
+    <button class="tool" id="btn-sync" title="Pull the live user directory from the online master DB into the local node-syncable copy">⇩ Fetch live user DB</button>
+    <span class="pill" id="sync-status" style="display:none;"></span>
     <div class="badge-live">● LIVE · <span id="stat-clock">--:--:--</span></div>
   </header>
 
@@ -579,6 +581,45 @@ function attnTable(rows) {
       <td>${r.token_bytes}</td><td>${ts(r.issued_at)}</td><td>${ts(r.expires_at)}</td></tr>`).join("")}</tbody></table>`;
 }
 const ts = (s) => new Date(s * 1000).toISOString().slice(5, 16).replace("T", " ");
+
+// ----- master directory sync ("fetch live user DB") -----
+// POSTs /admin/sync-from-master with the operator's admin token
+// (MESHLINK_ADMIN_TOKEN on the backend). The token is asked for once and kept
+// in localStorage — stopgap until real NOC auth exists.
+async function syncFromMaster() {
+  const btn = $("#btn-sync");
+  const status = $("#sync-status");
+  let token = localStorage.getItem("meshlink_admin_token");
+  if (!token) {
+    token = prompt("Admin token (MESHLINK_ADMIN_TOKEN):");
+    if (!token) return;
+    localStorage.setItem("meshlink_admin_token", token);
+  }
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = "⟳ Syncing…";
+  status.style.display = "";
+  status.textContent = "contacting master…";
+  try {
+    const res = await fetch("/admin/sync-from-master", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${token}` },
+    });
+    const j = await res.json();
+    if (!res.ok) {
+      if (res.status === 401) localStorage.removeItem("meshlink_admin_token");
+      throw new Error(j.detail || res.statusText);
+    }
+    const at = new Date(j.synced_at * 1000).toTimeString().slice(0, 8);
+    status.textContent = `synced ${at} · +${j.added} new, ${j.updated} updated, ${j.unchanged} unchanged (master: ${j.master_total})`;
+  } catch (e) {
+    status.textContent = `sync failed: ${e.message || e}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+$("#btn-sync") && ($("#btn-sync").onclick = syncFromMaster);
 
 // ----- utils -----
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
