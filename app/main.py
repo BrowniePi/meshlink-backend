@@ -1,10 +1,16 @@
 import logging
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 
 from .attestation.router import router as attestation_router
+from .dashboard.router import router as dashboard_router
 from .heartbeat.router import router as heartbeat_router
+from .noc.router import router as noc_router
 from .tickets.router import router as tickets_router
+
+_NOC_PORTAL_HTML = Path(__file__).parent / "noc" / "portal.html"
 
 
 def create_app() -> FastAPI:
@@ -24,9 +30,15 @@ def create_app() -> FastAPI:
     def health() -> dict:
         return {"status": "ok"}
 
+    @app.get("/noc", include_in_schema=False)
+    def noc_portal() -> FileResponse:
+        return FileResponse(_NOC_PORTAL_HTML)
+
     app.include_router(tickets_router)
     app.include_router(attestation_router)
     app.include_router(heartbeat_router)
+    app.include_router(dashboard_router)
+    app.include_router(noc_router)
 
     return app
 

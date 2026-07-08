@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from ..tickets import store
 from ..tickets.router import PUBKEY_PATTERN
 from . import keys, tokens
+from .store import record_attestation
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,7 @@ def issue_attestation_token(req: TokenRequest) -> TokenResponse:
         )
 
     token = tokens.issue_token(keys.load_or_generate_key(), req.device_pubkey, ticket)
+    record_attestation(token, req.device_pubkey, ticket)
     logger.info("token issued: ticket_id=%s event_id=%s device_pubkey=%s "
                 "expires_at=%d size=%d bytes",
                 req.ticket_id, req.event_id, req.device_pubkey,
