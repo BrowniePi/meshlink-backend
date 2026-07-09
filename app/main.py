@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 
 from .attestation.router import router as attestation_router
+from .auth.router import router as auth_router
 from .dashboard.router import router as dashboard_router
 from .directory.router import router as directory_router
 from .heartbeat.router import router as heartbeat_router
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboard_router)
     app.include_router(noc_router)
     app.include_router(directory_router)
+    app.include_router(auth_router)
 
     return app
 

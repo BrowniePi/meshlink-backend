@@ -13,6 +13,9 @@ venv/
 # Runtime state (SQLite DB, organiser signing key)
 var/
 
+# Local secrets
+.env
+
 # Tooling
 .pytest_cache/
 .mypy_cache/

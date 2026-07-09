@@ -30,6 +30,35 @@ CREATE TABLE IF NOT EXISTS friendships (
     updated_at   INTEGER NOT NULL,
     PRIMARY KEY (user_a, user_b)
 );
+
+-- Account/auth tables. These live on the auth/master DB only and are NEVER
+-- synced to nodes (sync copies the `users` table exclusively). `username` is a
+-- logical FK to users.username. No location column exists or may ever be added
+-- here either — accounts hold credentials, not coordinates.
+CREATE TABLE IF NOT EXISTS accounts (
+    username       TEXT PRIMARY KEY,
+    email          TEXT NOT NULL UNIQUE,
+    password_hash  TEXT NOT NULL,
+    email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at     INTEGER NOT NULL,
+    updated_at     INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS email_tokens (
+    token_hash TEXT PRIMARY KEY,
+    username   TEXT NOT NULL,
+    purpose    TEXT NOT NULL,   -- 'verify' | 'reset'
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    token_hash TEXT PRIMARY KEY,
+    username   TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    revoked    BOOLEAN NOT NULL DEFAULT FALSE
+);
 """
 # Deviations from the spec sketch, deliberate: pubkeys are hex TEXT (matches
 # tickets.buyer_pubkey convention and is driver-neutral, vs BYTEA) and
