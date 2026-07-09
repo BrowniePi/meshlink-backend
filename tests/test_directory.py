@@ -104,7 +104,8 @@ def test_no_location_columns_anywhere(client):
     from app.directory.store import connect_local
 
     with connect_local() as db:
-        for table in ("users", "friendships"):
+        for table in ("users", "friendships", "accounts", "email_tokens",
+                      "refresh_tokens"):
             cols = [r[1] for r in db.execute(f"PRAGMA table_info({table})").fetchall()]
             assert not any("lat" in c or "lon" in c or "location" in c or "coord" in c
                            for c in cols), cols
