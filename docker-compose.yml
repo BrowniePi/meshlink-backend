@@ -1,0 +1,38 @@
+# Two-database model for the user directory (Phase 5 extension):
+#   local-db  — the node-syncable copy this backend serves at the event
+#   master-db — stand-in for the online source of truth (real deployments
+#               point MASTER_DB_URL at the hosted master instead)
+#
+# Run:  docker compose up -d
+# Then: MESHLINK_DATABASE_URL=postgresql://meshlink:meshlink@localhost:5432/meshlink \
+#       MASTER_DB_URL=postgresql://meshlink:meshlink@localhost:5433/meshlink_master \
+#       MESHLINK_ADMIN_TOKEN=<pick one> uvicorn app.main:app
+#
+# Without Docker/Postgres, everything falls back to SQLite files (see
+# app/config.py) — tests and dev need no server.
+services:
+  local-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: meshlink
+      POSTGRES_PASSWORD: meshlink
+      POSTGRES_DB: meshlink
+    ports:
+      - "5432:5432"
+    volumes:
+      - local-db-data:/var/lib/postgresql/data
+
+  master-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: meshlink
+      POSTGRES_PASSWORD: meshlink
+      POSTGRES_DB: meshlink_master
+    ports:
+      - "5433:5432"
+    volumes:
+      - master-db-data:/var/lib/postgresql/data
+
+volumes:
+  local-db-data:
+  master-db-data:
