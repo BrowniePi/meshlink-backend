@@ -13,8 +13,8 @@ services:
       - key: MESHLINK_ADMIN_TOKEN
         sync: false
       - key: MESHLINK_EMAIL_BACKEND
-        value: resend
-      - key: MESHLINK_RESEND_API_KEY
+        value: brevo
+      - key: MESHLINK_BREVO_API_KEY
         sync: false
       - key: MESHLINK_EMAIL_FROM
         sync: false
