@@ -2,8 +2,7 @@
 
 The backend only ever sends two kinds of email, so the interface is two
 methods. `get_sender()` picks a backend from settings: "console" (dev — logs
-the full link so you can click it out of the uvicorn output), "resend", or
-"brevo".
+the full link so you can click it out of the uvicorn output) or "brevo".
 """
 from typing import Protocol
 
@@ -17,9 +16,6 @@ class EmailSender(Protocol):
 
 def get_sender() -> EmailSender:
     backend = get_settings().email_backend
-    if backend == "resend":
-        from .resend_backend import ResendEmailSender
-        return ResendEmailSender()
     if backend == "brevo":
         from .brevo_backend import BrevoEmailSender
         return BrevoEmailSender()

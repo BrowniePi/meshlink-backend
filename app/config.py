@@ -21,8 +21,7 @@ class Settings:
     auth_db_url: str         # accounts/tokens DB: MASTER_DB_URL if set, else directory DB
     access_token_ttl_s: int  # EdDSA access-token lifetime (short)
     refresh_token_ttl_s: int  # opaque refresh-token lifetime (long)
-    email_backend: str       # "console" (dev, logs the link), "resend", or "brevo"
-    resend_api_key: str | None  # Resend API key when email_backend == "resend"
+    email_backend: str       # "console" (dev, logs the link) or "brevo"
     brevo_api_key: str | None  # Brevo API key when email_backend == "brevo"
     email_from: str          # From address on verification/reset emails
     app_base_url: str        # public base URL for verify/reset links in emails
@@ -57,7 +56,6 @@ def get_settings() -> Settings:
         access_token_ttl_s=int(os.environ.get("MESHLINK_ACCESS_TTL_S", "900")),
         refresh_token_ttl_s=int(os.environ.get("MESHLINK_REFRESH_TTL_S", str(30 * 24 * 3600))),
         email_backend=os.environ.get("MESHLINK_EMAIL_BACKEND", "console"),
-        resend_api_key=os.environ.get("MESHLINK_RESEND_API_KEY"),
         brevo_api_key=os.environ.get("MESHLINK_BREVO_API_KEY"),
         email_from=os.environ.get("MESHLINK_EMAIL_FROM", "noreply@meshlink.dev"),
         app_base_url=os.environ.get("MESHLINK_APP_BASE_URL", "http://localhost:8000"),
