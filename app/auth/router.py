@@ -17,7 +17,7 @@ from ..config import get_settings
 from ..directory import store as directory_store
 from ..directory.router import PUBKEY_PATTERN, USERNAME_PATTERN
 from ..email.sender import get_sender
-from . import security, store
+from . import pages, security, store
 from .deps import require_auth
 from .store import DuplicateEmail
 
@@ -192,16 +192,10 @@ def verify_email_link(token: str) -> HTMLResponse:
     with store.connect_auth() as db:
         username = store.consume_email_token(db, security.hash_token(token), "verify")
         if username is None:
-            return HTMLResponse(
-                "<h1>Link invalid or expired</h1>"
-                "<p>Request a new verification email from the app.</p>",
-                status_code=400,
-            )
+            return HTMLResponse(pages.verify_failure_page(), status_code=400)
         store.set_email_verified(db, username)
     logger.info("email verified (browser): username=%s", username)
-    return HTMLResponse(
-        "<h1>Email verified</h1><p>You can now log in to MeshLink.</p>"
-    )
+    return HTMLResponse(pages.verify_success_page())
 
 
 @router.post("/resend-verification", status_code=202)
@@ -230,6 +224,14 @@ def request_password_reset(req: EmailRequest, background: BackgroundTasks) -> di
             background.add_task(_send, get_sender().send_reset_email,
                                 account["email"], link)
     return {"status": "accepted"}
+
+
+@router.get("/reset-password", include_in_schema=False)
+def reset_password_page() -> HTMLResponse:
+    """Browser-facing target for the emailed reset link. Serves the form only;
+    the token stays in the query string and is validated when the form POSTs
+    to the JSON endpoint below."""
+    return HTMLResponse(pages.reset_password_page())
 
 
 @router.post("/reset-password")

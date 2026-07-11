@@ -235,6 +235,12 @@ def test_reset_password_revokes_refresh_tokens(client, emails):
     assert login("newpassword456") == 200
 
 
+def test_reset_link_get_returns_html_form(client):
+    res = client.get("/auth/reset-password?token=whatever")
+    assert res.status_code == 200
+    assert "reset your password" in res.text.lower()
+
+
 def test_request_reset_unknown_email_still_202(client, emails):
     assert client.post("/auth/request-password-reset",
                        json={"email": "nobody@x.com"}).status_code == 202
