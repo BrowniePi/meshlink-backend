@@ -11,6 +11,7 @@ URL forms: `postgres://` / `postgresql://` → psycopg; anything else is
 treated as a SQLite file path (a `sqlite:///` prefix is stripped).
 """
 import sqlite3
+import threading
 from pathlib import Path
 
 _SCHEMA = """
@@ -72,9 +73,12 @@ class Dbx:
     """Thin connection wrapper: `?` placeholders everywhere, translated to
     `%s` for Postgres. Rows come back as plain tuples."""
 
-    def __init__(self, conn, is_postgres: bool) -> None:
+    def __init__(self, conn, is_postgres: bool, release=None) -> None:
         self._conn = conn
         self._is_postgres = is_postgres
+        # Pooled connections go back to the pool instead of being torn down;
+        # the pool rolls back anything uncommitted, as closing used to.
+        self._release = release
 
     def execute(self, sql: str, params: tuple = ()):
         if self._is_postgres:
@@ -88,6 +92,9 @@ class Dbx:
         self._conn.commit()
 
     def close(self) -> None:
+        if self._release is not None:
+            self._release(self._conn)
+            return
         self._conn.close()
 
     def __enter__(self) -> "Dbx":
@@ -97,20 +104,63 @@ class Dbx:
         self.close()
 
 
-def connect(url: str) -> Dbx:
-    """Open a directory DB (creating the schema on first use)."""
-    if url.startswith(("postgres://", "postgresql://")):
-        import psycopg  # deferred: only needed when actually using Postgres
-
-        conn = psycopg.connect(url)
-        db = Dbx(conn, is_postgres=True)
-    else:
-        path = Path(url.removeprefix("sqlite:///"))
-        path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(path)
-        db = Dbx(conn, is_postgres=False)
+def _apply_schema(db: Dbx) -> None:
     for statement in _SCHEMA.split(";"):
         if statement.strip():
             db.execute(statement)
     db.commit()
+
+
+_pools: dict[str, object] = {}
+_pools_lock = threading.Lock()
+
+
+def _pool(url: str):
+    """The pool for `url`, opened (and its schema asserted) on first use.
+
+    Postgres here is a managed cloud DB, so every connection costs a TLS + auth
+    handshake and every statement a full internet round trip — from a dev
+    laptop that was ~2.2s and ~0.5s respectively. Opening a connection per
+    request and re-running the six `CREATE TABLE IF NOT EXISTS` statements on
+    each one put signup at ~7.3s, past the phone's 8s cap on a backend call.
+    So: connections outlive the request, and the schema is asserted once per
+    pool rather than once per request.
+    """
+    with _pools_lock:
+        pool = _pools.get(url)
+        if pool is None:
+            from psycopg_pool import ConnectionPool
+
+            pool = ConnectionPool(
+                url,
+                min_size=1,
+                max_size=8,
+                # Sync endpoints run in a threadpool, so checkouts are
+                # concurrent; validate on checkout so a connection the server
+                # dropped while idle surfaces as a retry, not a 500.
+                check=ConnectionPool.check_connection,
+            )
+            pool.wait()
+            with pool.connection() as conn:
+                _apply_schema(Dbx(conn, is_postgres=True))
+            _pools[url] = pool
+        return pool
+
+
+def warm(url: str) -> None:
+    """Open the pool ahead of the first request (see [_pool])."""
+    _pool(url)
+
+
+def connect(url: str) -> Dbx:
+    """Open a directory DB (creating the schema on first use)."""
+    if url.startswith(("postgres://", "postgresql://")):
+        pool = _pool(url)
+        return Dbx(pool.getconn(), is_postgres=True, release=pool.putconn)
+    path = Path(url.removeprefix("sqlite:///"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # SQLite is a local file — connecting is free and each test gets a fresh
+    # path, so the schema stays a per-connect assertion here.
+    db = Dbx(sqlite3.connect(path), is_postgres=False)
+    _apply_schema(db)
     return db
