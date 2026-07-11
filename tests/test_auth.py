@@ -73,6 +73,16 @@ def test_signup_duplicate_email_409(client, emails):
     assert "email" in res.json()["detail"]
 
 
+def test_signup_duplicate_email_frees_username(client, emails):
+    """A signup rejected for a duplicate email must not squat the username —
+    a later signup with the same username and a fresh email should succeed."""
+    client.post("/auth/signup", json=make_body(email="dup@x.com", username="ada"))
+    res = client.post("/auth/signup", json=make_body(email="dup@x.com", username="bob"))
+    assert res.status_code == 409
+    retry = client.post("/auth/signup", json=make_body(email="fresh@x.com", username="bob"))
+    assert retry.status_code == 201
+
+
 def test_signup_validation_422(client, emails):
     bad = make_body()
     bad["password"] = "short"  # < 8 chars
