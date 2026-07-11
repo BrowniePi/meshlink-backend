@@ -9,7 +9,7 @@ the account's `users` row to that device's fresh keys.
 import logging
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, EmailStr, Field
 
@@ -90,22 +90,36 @@ def _issue_session(db, username: str) -> SessionResponse:
                            expires_at=exp, username=username)
 
 
-def _send_verification(db, username: str, email: str) -> None:
+def _send(send, email: str, link: str) -> None:
+    """Deliver one email as a background task — i.e. after the response has
+    gone out. The provider round trip must not sit inside the caller's request
+    budget: the phone caps a direct backend attempt at 8s, and a slow send used
+    to time it out on a signup the server had in fact completed. The caller
+    already holds its 201/202, so a failure here can only be logged; the user
+    recovers via resend."""
+    try:
+        send(email, link)
+    except Exception:
+        logger.exception("email to %s failed", email)
+
+
+def _queue_verification(db, background: BackgroundTasks, username: str,
+                        email: str) -> None:
     raw, token_hash = security.new_opaque_token()
     settings = get_settings()
     store.put_email_token(db, token_hash, username, "verify",
                           int(time.time()) + settings.verification_ttl_s)
     link = f"{settings.app_base_url}/auth/verify-email?token={raw}"
-    get_sender().send_verification_email(email, link)
+    background.add_task(_send, get_sender().send_verification_email, email, link)
 
 
 # --- endpoints -----------------------------------------------------------
 
 @router.post("/signup", status_code=201, response_model=SignupResponse)
-def signup(req: SignupRequest) -> SignupResponse:
+def signup(req: SignupRequest, background: BackgroundTasks) -> SignupResponse:
     """Create the public users row + the private account, mint a verification
-    token, and send the email. No session is returned — login is blocked until
-    the email is verified."""
+    token, and send the email (after the response — see [_send]). No session is
+    returned — login is blocked until the email is verified."""
     with store.connect_auth() as db:
         try:
             directory_store.create_user(db, req.username,
@@ -117,8 +131,9 @@ def signup(req: SignupRequest) -> SignupResponse:
             account = store.create_account(db, req.username, req.email,
                                            security.hash_password(req.password))
         except DuplicateEmail:
+            directory_store.delete_user(db, req.username)
             raise HTTPException(status_code=409, detail="email already registered")
-        _send_verification(db, req.username, req.email)
+        _queue_verification(db, background, req.username, req.email)
     logger.info("account signup: username=%s", req.username)
     return SignupResponse(**account)
 
@@ -190,18 +205,19 @@ def verify_email_link(token: str) -> HTMLResponse:
 
 
 @router.post("/resend-verification", status_code=202)
-def resend_verification(req: EmailRequest) -> dict:
+def resend_verification(req: EmailRequest, background: BackgroundTasks) -> dict:
     """Always 202 regardless of whether the email exists or is already
     verified — no account enumeration."""
     with store.connect_auth() as db:
         account = store.get_account_by_email(db, req.email)
         if account is not None and not account["email_verified"]:
-            _send_verification(db, account["username"], account["email"])
+            _queue_verification(db, background, account["username"],
+                                account["email"])
     return {"status": "accepted"}
 
 
 @router.post("/request-password-reset", status_code=202)
-def request_password_reset(req: EmailRequest) -> dict:
+def request_password_reset(req: EmailRequest, background: BackgroundTasks) -> dict:
     """Always 202 — no account enumeration."""
     with store.connect_auth() as db:
         account = store.get_account_by_email(db, req.email)
@@ -211,7 +227,8 @@ def request_password_reset(req: EmailRequest) -> dict:
             store.put_email_token(db, token_hash, account["username"], "reset",
                                   int(time.time()) + settings.reset_ttl_s)
             link = f"{settings.app_base_url}/auth/reset-password?token={raw}"
-            get_sender().send_reset_email(account["email"], link)
+            background.add_task(_send, get_sender().send_reset_email,
+                                account["email"], link)
     return {"status": "accepted"}
 
 
