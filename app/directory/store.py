@@ -44,6 +44,11 @@ def create_user(db: Dbx, username: str, curve25519_pub: str, ed25519_pub: str,
     }
 
 
+def delete_user(db: Dbx, username: str) -> None:
+    db.execute("DELETE FROM users WHERE username = ?", (username,))
+    db.commit()
+
+
 def get_user(db: Dbx, username: str) -> dict | None:
     row = db.execute(
         "SELECT username, curve25519_pub, ed25519_pub, created_at"
