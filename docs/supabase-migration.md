@@ -1,9 +1,9 @@
 # Supabase migration (alt-backend)
 
 This branch replaces the Render-hosted FastAPI + Postgres service with a
-backend-less Supabase architecture. The FastAPI app under `app/` is kept for
-reference and for the venue-local service that reuses its domain rules, but it
-is no longer deployed — the phones and nodes talk to Supabase directly.
+Supabase architecture. The retired hosted application has been removed; the
+separate `venue/` FastAPI service remains because phones use it through nodes
+for offline store-and-forward.
 
 ## Why
 
@@ -113,8 +113,8 @@ box doesn't exist.
 
 ## Verification done on this branch
 
-- `pytest tests/venue` (28 tests: domain semantics, JWKS auth, outbox replay
-  shapes/ordering, offline API flows) and the pre-existing suite still green.
+- `pytest` covers venue domain semantics, JWKS auth, outbox replay
+  shapes/ordering, and offline API flows.
 - The migration + seed applied to a real Postgres 16 with a stubbed `auth`
   schema; signup trigger, every RPC, error SQLSTATEs, and RLS grants
   exercised end-to-end (see commit message).

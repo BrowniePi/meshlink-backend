@@ -1,6 +1,6 @@
 -- MeshLink on Supabase: schema, RLS, and RPCs replacing the FastAPI backend.
 --
--- Design notes carried over from app/directory/dbx.py:
+-- Design notes carried over from the retired hosted backend:
 --   * public keys are lowercase hex TEXT (not BYTEA) — matches wire hex and
 --     keeps psql/debug output readable;
 --   * timestamps are INTEGER Unix seconds (not TIMESTAMPTZ) — matches the
