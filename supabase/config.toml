@@ -1,0 +1,49 @@
+# Supabase CLI project config (supabase start / db push / functions deploy).
+project_id = "meshlink"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 17
+
+[auth]
+enabled = true
+# Access token lifetime. The app refreshes with the same rotate-on-use
+# semantics the old backend had.
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+# Login stays blocked until the address is verified (403 "email not verified"
+# equivalent: GoTrue error_code email_not_confirmed).
+enable_confirmations = true
+double_confirm_changes = true
+# Production: configure custom SMTP (e.g. Brevo) in the dashboard or below —
+# the built-in sender is rate-limited to a handful of mails per hour.
+# [auth.email.smtp]
+# host = "smtp-relay.brevo.com"
+# port = 587
+# user = "env(SMTP_USER)"
+# pass = "env(SMTP_PASS)"
+# admin_email = "noreply@meshlink.dev"
+# sender_name = "MeshLink"
+
+[functions.tickets]
+verify_jwt = false
+
+[functions.attestation-token]
+verify_jwt = false
+
+[functions.attestation-public-key]
+verify_jwt = false
+
+[realtime]
+enabled = true
