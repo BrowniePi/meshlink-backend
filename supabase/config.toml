@@ -45,5 +45,10 @@ verify_jwt = false
 [functions.attestation-public-key]
 verify_jwt = false
 
+# Called by pg_net triggers, not clients — auth is the x-push-secret header
+# (matched against the push_notify_secret Vault entry).
+[functions.push-notify]
+verify_jwt = false
+
 [realtime]
 enabled = true
