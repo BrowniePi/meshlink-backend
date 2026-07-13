@@ -60,13 +60,46 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
     created_at INTEGER NOT NULL,
     revoked    BOOLEAN NOT NULL DEFAULT FALSE
 );
+
+-- Online-mode tables (app/online). friend_requests is the online-primary
+-- friend flow (the mesh FRIEND_REQUEST spray remains the offline path).
+-- relay_messages and location_blobs hold CIPHERTEXT ONLY: sealed envelopes
+-- the server cannot open (E2EE — the backend relays, never reads). Rows are
+-- deleted on delivery ack (messages) or overwritten latest-only (location).
+CREATE TABLE IF NOT EXISTS friend_requests (
+    from_user  TEXT NOT NULL,
+    to_user    TEXT NOT NULL,
+    state      TEXT NOT NULL,      -- 'pending' | 'accepted' | 'declined'
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (from_user, to_user)
+);
+
+CREATE TABLE IF NOT EXISTS relay_messages (
+    id         TEXT PRIMARY KEY,
+    from_user  TEXT NOT NULL,
+    to_user    TEXT NOT NULL,
+    ciphertext TEXT NOT NULL,      -- base64 sealed envelope, opaque to server
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS location_blobs (
+    owner_user  TEXT NOT NULL,     -- whose location this is
+    friend_user TEXT NOT NULL,     -- the one friend this blob is sealed to
+    ciphertext  TEXT NOT NULL,     -- sealed latest coordinate, opaque to server
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (owner_user, friend_user)
+);
 """
 # Deviations from the spec sketch, deliberate: pubkeys are hex TEXT (matches
 # tickets.buyer_pubkey convention and is driver-neutral, vs BYTEA) and
 # timestamps are INTEGER Unix seconds (matches every other table here, vs
-# TIMESTAMPTZ). No location column exists or may ever be added — the backend
-# holds identity + social graph only (retention invariant 3 stays a
-# node/phone concern; the master DB never sees a coordinate).
+# TIMESTAMPTZ). No PLAINTEXT location column exists or may ever be added —
+# the backend holds identity + social graph in the clear, nothing else.
+# Online mode (deliberate relaxation, 2026-07): location_blobs stores the
+# latest coordinate as a sealed envelope per (owner, friend) — the server
+# stores bytes it cannot open, so "the master DB never sees a coordinate"
+# still holds in the readable sense. Guarded by tests/test_online.py.
 
 
 class Dbx:

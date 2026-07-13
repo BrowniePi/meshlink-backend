@@ -89,6 +89,7 @@ decisions — and note the static admin token is a flagged stopgap.
 | `POST /friendships`, `GET /friendships/{username}` | Best-effort mirror of phone-authoritative friendship state |
 | `POST /admin/sync-from-master` | Idempotent pull of the user directory from `MASTER_DB_URL` (Bearer `MESHLINK_ADMIN_TOKEN`) |
 | `GET /noc` | NOC dashboard, incl. the "⇩ Fetch live user DB" button (spinner + added/updated counts) |
+| `/online/*` + `WS /online/ws` | Online mode: internet-primary friend requests, E2EE message relay (ciphertext only), sealed per-friend location blobs, and realtime push — see `docs/online-mode.md` |
 
 ### Attestation token format
 

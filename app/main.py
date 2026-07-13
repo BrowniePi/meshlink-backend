@@ -14,6 +14,7 @@ from .directory.router import router as directory_router
 from .events.router import router as events_router
 from .heartbeat.router import router as heartbeat_router
 from .noc.router import router as noc_router
+from .online.router import router as online_router
 from .tickets.router import router as tickets_router
 
 _NOC_PORTAL_HTML = Path(__file__).parent / "noc" / "portal.html"
@@ -61,6 +62,7 @@ def create_app() -> FastAPI:
     app.include_router(noc_router)
     app.include_router(directory_router)
     app.include_router(auth_router)
+    app.include_router(online_router)
 
     return app
 
