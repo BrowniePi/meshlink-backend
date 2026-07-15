@@ -1,0 +1,25 @@
+# Supabase free-tier projects pause after ~7 days without API activity.
+# Two cheap reads a week keep the project awake.
+#
+# Repo secrets required: SUPABASE_URL (https://<ref>.supabase.co),
+# SUPABASE_ANON_KEY.
+name: supabase-keepalive
+
+on:
+  schedule:
+    - cron: "0 6 * * 1,4" # Mon + Thu 06:00 UTC
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping events table
+        run: |
+          curl --fail --silent --show-error \
+            "$SUPABASE_URL/rest/v1/events?select=event_id&limit=1" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY"
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
