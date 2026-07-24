@@ -56,6 +56,27 @@ CREATE TABLE IF NOT EXISTS tickets (
     issued_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS attestations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    device_pubkey TEXT NOT NULL,
+    token TEXT NOT NULL,
+    token_bytes INTEGER NOT NULL,
+    issued_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+-- Node telemetry, same shape as the cloud table: the whole v2 body lands in
+-- payload as JSON and the NOC parses it out. Stored locally as well as
+-- forwarded so the portal still renders with the uplink down.
+CREATE TABLE IF NOT EXISTS heartbeats (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    node_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    received_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS heartbeats_node_time
+    ON heartbeats (node_id, received_at DESC);
 CREATE TABLE IF NOT EXISTS outbox (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     op TEXT NOT NULL,

@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
-from . import auth, db as venue_db, domain
+from . import auth, db as venue_db, domain, heartbeat as hb_model, noc
 from .config import get_settings
 from .sync import SyncWorker
 
@@ -25,6 +25,19 @@ logger = logging.getLogger(__name__)
 # Hop-by-hop headers stripped from proxied responses.
 _HOP_HEADERS = {"connection", "keep-alive", "transfer-encoding", "content-length",
                 "content-encoding", "te", "trailer", "upgrade"}
+
+# Paths that must NEVER be proxied upstream, even with a healthy uplink.
+#
+# The NOC portal only exists here, so proxying it would 404 against Supabase.
+# Heartbeats are subtler: they have to land in the local mirror in both modes
+# or the portal goes blank the moment the venue comes online. They still reach
+# the cloud — through the outbox, like every other local write.
+_LOCAL_ONLY_PREFIXES = ("/noc", "/api/", "/admin/", "/heartbeat",
+                        "/rest/v1/heartbeats")
+
+
+def _is_local_only(path: str) -> bool:
+    return path == "/noc" or path.startswith(_LOCAL_ONLY_PREFIXES)
 
 
 @asynccontextmanager
@@ -38,6 +51,8 @@ async def _lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=_lifespan)
+# Mounted before the catch-all so /noc, /api and /admin resolve to real routes.
+app.include_router(noc.router)
 
 
 def _error(status: int, message: str) -> JSONResponse:
@@ -81,7 +96,7 @@ async def _proxy(request: Request) -> Response:
 
 @app.middleware("http")
 async def route_online_or_local(request: Request, call_next):
-    if request.url.path == "/health":
+    if request.url.path == "/health" or _is_local_only(request.url.path):
         return await call_next(request)
     if request.app.state.worker.online:
         return await _proxy(request)
@@ -175,15 +190,41 @@ def rest_events(request: Request):
     return domain.list_events(request.app.state.db)
 
 
+@app.post("/heartbeat", status_code=201)
+async def ingest_heartbeat(request: Request):
+    """Node telemetry ingest — the flat v2 body in heartbeat-payload.md.
+
+    Deployed nodes post this shape and never retry, so validation stays
+    lenient about unknown fields and the response body is irrelevant to them:
+    any 2xx counts as delivered.
+    """
+    try:
+        body = await request.json()
+    except ValueError:
+        return _error(400, "invalid json")
+    try:
+        beat = hb_model.Heartbeat.model_validate(body)
+    except ValueError as exc:
+        return _error(422, f"invalid heartbeat: {exc}")
+    payload = beat.model_dump(exclude_none=True)
+    received_at = domain.record_heartbeat(
+        request.app.state.db, beat.node_id, payload,
+        get_settings().heartbeat_retain_per_node)
+    return JSONResponse({**payload, "received_at": received_at},
+                        status_code=201)
+
+
 @app.post("/rest/v1/heartbeats", status_code=201)
 async def rest_heartbeats(request: Request):
+    """Cloud-shaped ingest: {node_id, payload}. Same store-and-forward path."""
     try:
         body = await request.json()
     except ValueError:
         return _error(400, "invalid json")
     domain.record_heartbeat(request.app.state.db,
                             str(body.get("node_id", "unknown")),
-                            body.get("payload", {}))
+                            body.get("payload", {}),
+                            get_settings().heartbeat_retain_per_node)
     return Response(status_code=201)
 
 
@@ -250,6 +291,13 @@ async def offline_attestation_token(request: Request):
         {"sub": device_pubkey, "eid": ticket["event_id"], "iat": now,
          "exp": ticket["expires_at"]},
         key, algorithm="EdDSA")
+    # Log it: the NOC audit panel and the cloud attestations table both expect
+    # every issued token to be accounted for, including ones issued offline.
+    domain.record_attestation(request.app.state.db, {
+        "ticket_id": ticket["ticket_id"], "event_id": ticket["event_id"],
+        "device_pubkey": device_pubkey, "token": token,
+        "token_bytes": len(token.encode()), "issued_at": now,
+        "expires_at": ticket["expires_at"]})
     return {"token": token, "expires_at": ticket["expires_at"]}
 
 

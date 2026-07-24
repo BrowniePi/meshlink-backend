@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeshLink NOC</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        oklch(0.10 0.02 240);
+    --bg-panel:  oklch(0.13 0.02 240);
+    --bg-main:   oklch(0.105 0.018 240);
+    --bg-tile:   oklch(0.16 0.02 240);
+    --line:      oklch(0.20 0.03 240);
+    --line-soft: oklch(0.18 0.02 240);
+    --tile-bdr:  oklch(0.22 0.03 240);
+    --text:      oklch(0.86 0.01 240);
+    --text-hi:   oklch(0.92 0.01 240);
+    --text-mid:  oklch(0.56 0.01 240);
+    --text-dim:  oklch(0.38 0.02 240);
+    --text-faint:oklch(0.30 0.02 240);
+    --online:    oklch(0.72 0.20 150);
+    --stale:     oklch(0.78 0.18 75);
+    --offline:   oklch(0.58 0.18 25);
+    --mono: 'IBM Plex Mono', ui-monospace, monospace;
+    --sans: 'IBM Plex Sans', system-ui, sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--text); font-family: var(--sans);
+    font-size: 13px; overflow: hidden;
+  }
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: oklch(0.28 0.03 240); border-radius: 3px; }
+  .mono { font-family: var(--mono); }
+  @keyframes blink { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
+
+  /* ---- shell ---- */
+  #app { display:flex; flex-direction:column; height:100vh; }
+  header.topbar {
+    display:flex; align-items:center; gap:16px; padding:0 18px; height:50px;
+    background:var(--bg-panel); border-bottom:1px solid var(--line); flex-shrink:0;
+  }
+  .brandmark {
+    width:26px; height:26px; border-radius:50%; background:var(--online);
+    display:flex; align-items:center; justify-content:center;
+    box-shadow:0 0 10px oklch(0.72 0.2 150 / 0.4);
+  }
+  .brandmark > i { width:9px; height:9px; border-radius:50%; background:var(--bg-panel); }
+  .brandname { font-family:var(--mono); font-weight:600; font-size:14px; letter-spacing:0.06em; color:var(--text-hi); }
+  .brandsub { font-size:10px; color:var(--text-dim); font-family:var(--mono); }
+  .spacer { flex:1; }
+  .pill {
+    display:flex; align-items:center; gap:6px; padding:3px 10px;
+    background:var(--bg-tile); border-radius:4px; border:1px solid var(--tile-bdr);
+    font-size:11px; font-family:var(--mono); color:oklch(0.74 0.01 240); white-space:nowrap;
+  }
+  .pill .live-dot { width:6px; height:6px; border-radius:50%; background:var(--online); animation:blink 2s infinite; }
+  .pill.accent { color:var(--online); }
+  .badge-live {
+    padding:3px 12px; background:oklch(0.20 0.10 150 / 0.35); border-radius:4px;
+    border:1px solid oklch(0.38 0.15 150 / 0.4); font-size:11px; font-family:var(--mono);
+    color:oklch(0.78 0.15 150); font-weight:500; white-space:nowrap;
+  }
+  button.tool {
+    padding:5px 12px; border-radius:4px; font-family:var(--mono); font-size:11px; font-weight:500;
+    background:var(--bg-tile); border:1px solid var(--tile-bdr); color:var(--text); cursor:pointer;
+    transition:background .15s, border-color .15s; display:flex; align-items:center; gap:6px;
+  }
+  button.tool:hover { background:oklch(0.19 0.03 240); border-color:oklch(0.30 0.04 240); }
+
+  .body { display:flex; flex:1; overflow:hidden; min-height:0; }
+
+  /* ---- section label ---- */
+  .seclabel {
+    padding:10px 14px 7px; font-size:9px; font-family:var(--mono); color:var(--text-dim);
+    letter-spacing:0.1em; text-transform:uppercase; border-bottom:1px solid var(--line-soft);
+    display:flex; justify-content:space-between; align-items:center;
+  }
+
+  /* ---- left sidebar (zone-grouped node list) ---- */
+  aside.nodes { width:224px; background:var(--bg-panel); border-right:1px solid var(--line); display:flex; flex-direction:column; overflow:hidden; flex-shrink:0; }
+  .nodelist { flex:1; overflow-y:auto; padding:6px; }
+  .zonegroup { margin-bottom:8px; }
+  .zonegroup-hd {
+    display:flex; align-items:center; gap:7px; padding:5px 8px 4px; font-family:var(--mono);
+  }
+  .zonegroup-hd .zdot { width:8px; height:8px; border-radius:2px; flex-shrink:0; }
+  .zonegroup-hd .zname { font-size:11px; font-weight:600; color:var(--text-hi); letter-spacing:0.03em; flex:1; }
+  .zonegroup-hd .zcount { font-size:10px; color:var(--text-dim); }
+  .noderow {
+    display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:5px; cursor:pointer;
+    margin-bottom:2px; border:1px solid transparent; transition:background .15s;
+  }
+  .noderow:hover { background:oklch(0.15 0.02 240); }
+  .noderow.sel { background:oklch(0.17 0.03 240); border-color:oklch(0.27 0.04 240); }
+  .noderow .sdot { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+  .noderow .nlabel { flex:1; min-width:0; font-size:12px; font-family:var(--mono); font-weight:500; color:oklch(0.88 0.01 240); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .noderow .nmeta { font-size:10px; font-family:var(--mono); color:var(--text-dim); flex-shrink:0; }
+
+  /* ---- center: zone clusters ---- */
+  main.stage { flex:1; position:relative; overflow:hidden; background:var(--bg-main); min-width:0; }
+  .grid-bg { position:absolute; inset:0; pointer-events:none; background-image:linear-gradient(rgba(80,100,160,0.05) 1px,transparent 1px),linear-gradient(90deg,rgba(80,100,160,0.05) 1px,transparent 1px); background-size:48px 48px; }
+  .zones-scroll { position:absolute; inset:0; overflow-y:auto; padding:16px; display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:16px; align-content:start; }
+  .zonecard {
+    position:relative; border-radius:10px; padding:13px 14px 15px;
+    border:1px solid var(--tile-bdr); background:oklch(0.125 0.02 240);
+    overflow:hidden; animation:fadeIn .25s ease;
+  }
+  .zonecard::before { content:''; position:absolute; inset:0; opacity:0.05; pointer-events:none; background:var(--zc); }
+  .zonecard-hd { display:flex; align-items:center; gap:9px; margin-bottom:12px; position:relative; }
+  .zonecard-hd .zbadge { width:12px; height:12px; border-radius:3px; flex-shrink:0; }
+  .zonecard-hd .zttl { font-size:13px; font-weight:600; color:var(--text-hi); letter-spacing:0.02em; }
+  .zonecard-hd .zid { font-size:10px; font-family:var(--mono); color:var(--text-dim); }
+  .zonecard-hd .zstat { margin-left:auto; font-size:10px; font-family:var(--mono); color:var(--text-mid); }
+  .nodecluster { display:flex; flex-wrap:wrap; gap:14px 10px; position:relative; }
+  .nodechip { display:flex; flex-direction:column; align-items:center; gap:6px; width:64px; cursor:pointer; }
+  .nodechip .orb { width:44px; height:44px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:oklch(0.19 0.025 240); border:2px solid var(--tile-bdr); transition:all .2s; position:relative; }
+  .nodechip .orb > i { width:11px; height:11px; border-radius:50%; }
+  .nodechip.sel .orb { box-shadow:0 0 16px var(--glow); }
+  .nodechip .cap { font-size:9px; font-family:var(--mono); color:var(--text-mid); text-align:center; line-height:1.25; letter-spacing:0.02em; max-width:64px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .nodechip .cap b { display:block; font-weight:500; color:oklch(0.72 0.01 240); }
+  .nodechip.sel .cap b { color:var(--text-hi); }
+
+  /* ---- right inspector ---- */
+  aside.inspector { width:286px; background:var(--bg-panel); border-left:1px solid var(--line); display:flex; flex-direction:column; overflow:hidden; flex-shrink:0; }
+  .inspector-body { flex:1; overflow-y:auto; padding:14px; }
+  .insp-empty { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center; gap:12px; color:var(--text-dim); }
+  .insp-empty .ring { width:46px; height:46px; border-radius:50%; border:1px solid var(--tile-bdr); display:flex; align-items:center; justify-content:center; }
+  .insp-empty .ring > i { width:16px; height:16px; border-radius:50%; border:2px solid oklch(0.28 0.03 240); }
+  .insp-empty p { font-size:12px; line-height:1.7; font-family:var(--mono); }
+  .insp-content { animation:fadeIn .2s ease; }
+  .insp-hd { display:flex; align-items:center; gap:10px; margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid var(--line-soft); }
+  .insp-hd .icon { width:38px; height:38px; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:var(--bg-tile); }
+  .insp-hd .icon > i { width:13px; height:13px; border-radius:50%; }
+  .insp-hd .name { font-size:16px; font-family:var(--mono); font-weight:600; color:var(--text-hi); letter-spacing:0.03em; }
+  .insp-hd .status { font-size:11px; margin-top:2px; font-family:var(--mono); text-transform:uppercase; letter-spacing:0.06em; }
+  .tile { padding:8px 10px; background:var(--bg-tile); border-radius:4px; border:1px solid var(--tile-bdr); }
+  .tile .k { font-size:9px; color:var(--text-dim); font-family:var(--mono); text-transform:uppercase; letter-spacing:0.07em; margin-bottom:3px; }
+  .tile .v { font-size:20px; font-family:var(--mono); font-weight:600; color:oklch(0.90 0.01 240); line-height:1.1; }
+  .tile .v.sm { font-size:13px; }
+  .tile .sub { font-size:9px; color:var(--text-dim); margin-top:2px; }
+  .mb10 { margin-bottom:10px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px; }
+  .barrow { display:flex; align-items:center; justify-content:space-between; margin-bottom:7px; }
+  .barrow .lbl { font-size:9px; color:var(--text-dim); font-family:var(--mono); text-transform:uppercase; letter-spacing:0.08em; }
+  .barrow .val { font-size:11px; font-family:var(--mono); }
+  .bartrack { height:4px; background:oklch(0.22 0.02 240); border-radius:2px; overflow:hidden; }
+  .barfill { height:100%; border-radius:2px; transition:width .5s; }
+  .meter { margin-bottom:9px; }
+  .meter:last-child { margin-bottom:0; }
+  .kv { display:flex; align-items:center; justify-content:space-between; padding:3px 0; border-bottom:1px solid oklch(0.20 0.02 240 / 0.6); }
+  .kv:last-child { border-bottom:none; }
+  .kv .n { font-size:10px; color:var(--text-mid); font-family:var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:78px; }
+  .kv .r { font-size:10px; font-family:var(--mono); color:oklch(0.80 0.01 240); text-align:right; }
+
+  /* ---- bottom log ---- */
+  .logbar { height:122px; background:oklch(0.12 0.02 240); border-top:1px solid var(--line); display:flex; flex-direction:column; flex-shrink:0; overflow:hidden; }
+  .logbar-hd { padding:5px 16px 4px; display:flex; align-items:center; gap:10px; flex-shrink:0; border-bottom:1px solid var(--line-soft); }
+  .logbar-hd .l1 { font-size:9px; font-family:var(--mono); color:var(--text-dim); letter-spacing:0.1em; text-transform:uppercase; }
+  .logbar-hd .l2 { font-size:9px; font-family:var(--mono); color:var(--text-faint); }
+  .logfeed { flex:1; overflow-y:auto; padding:4px 16px 6px; }
+  .logline { display:flex; align-items:baseline; gap:10px; padding:2px 0; }
+  .logline .t { font-size:10px; font-family:var(--mono); color:var(--text-faint); flex-shrink:0; min-width:56px; }
+  .logline .m { font-size:11px; font-family:var(--mono); }
+
+  /* ---- database modal ---- */
+  .overlay { position:fixed; inset:0; background:oklch(0.05 0.02 240 / 0.72); backdrop-filter:blur(3px); display:none; align-items:center; justify-content:center; z-index:100; }
+  .overlay.open { display:flex; animation:fadeIn .15s ease; }
+  .modal { width:min(920px, 92vw); height:min(640px, 88vh); background:var(--bg-panel); border:1px solid var(--line); border-radius:10px; display:flex; flex-direction:column; overflow:hidden; box-shadow:0 24px 60px oklch(0.02 0.02 240 / 0.6); }
+  .modal-hd { display:flex; align-items:center; gap:14px; padding:14px 18px; border-bottom:1px solid var(--line); }
+  .modal-hd .title { font-family:var(--mono); font-weight:600; font-size:14px; color:var(--text-hi); letter-spacing:0.04em; }
+  .modal-hd .sub { font-size:11px; color:var(--text-dim); font-family:var(--mono); }
+  .tabbar { display:flex; gap:4px; margin-left:8px; }
+  .tab { padding:5px 12px; border-radius:5px; font-family:var(--mono); font-size:11px; cursor:pointer; color:var(--text-mid); border:1px solid transparent; }
+  .tab.active { background:var(--bg-tile); color:var(--text-hi); border-color:var(--tile-bdr); }
+  .modal-close { margin-left:auto; background:none; border:none; color:var(--text-dim); font-size:20px; cursor:pointer; line-height:1; padding:2px 6px; }
+  .modal-close:hover { color:var(--text-hi); }
+  .modal-body { flex:1; overflow:auto; padding:0; }
+  table.db { width:100%; border-collapse:collapse; font-family:var(--mono); font-size:11px; }
+  table.db thead th { position:sticky; top:0; background:oklch(0.15 0.02 240); text-align:left; padding:8px 14px; font-size:9px; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-dim); border-bottom:1px solid var(--line); font-weight:500; }
+  table.db tbody td { padding:7px 14px; border-bottom:1px solid var(--line-soft); color:oklch(0.78 0.01 240); white-space:nowrap; }
+  table.db tbody tr:hover { background:oklch(0.145 0.02 240); }
+  table.db .trunc { max-width:230px; overflow:hidden; text-overflow:ellipsis; }
+  .db-empty { padding:40px; text-align:center; color:var(--text-dim); font-family:var(--mono); font-size:12px; }
+  .chip-ev { color:oklch(0.70 0.14 220); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <div class="brandmark"><i></i></div>
+      <span class="brandname">MESHLINK NOC</span>
+      <span class="brandsub">Phase 5 · attestation + heartbeat</span>
+    </div>
+    <div class="spacer"></div>
+    <div class="pill accent"><span class="live-dot"></span><span id="stat-nodes">— / — nodes</span></div>
+    <div class="pill"><span id="stat-phones">— phones</span></div>
+    <div class="pill"><span id="stat-delivery">—% delivery</span></div>
+    <div class="pill" title="Venue uplink to the cloud"><span id="stat-mode">—</span></div>
+    <button class="tool" id="btn-db" title="Ticket &amp; attestation audit log">▦ Database</button>
+    <button class="tool" id="btn-sync" title="Pull the live user directory from the online master DB into the local node-syncable copy">⇩ Fetch live user DB</button>
+    <span class="pill" id="sync-status" style="display:none;"></span>
+    <div class="badge-live">● LIVE · <span id="stat-clock">--:--:--</span></div>
+  </header>
+
+  <div class="body">
+    <aside class="nodes">
+      <div class="seclabel"><span>Nodes by Zone</span><span id="side-count" class="mono">—</span></div>
+      <div class="nodelist" id="nodelist"></div>
+    </aside>
+
+    <main class="stage">
+      <div class="grid-bg"></div>
+      <div class="zones-scroll" id="zones"></div>
+    </main>
+
+    <aside class="inspector">
+      <div class="seclabel"><span>Node Inspector</span></div>
+      <div class="inspector-body" id="inspector">
+        <div class="insp-empty">
+          <div class="ring"><i></i></div>
+          <p>Select a node<br>to inspect it</p>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="logbar">
+    <div class="logbar-hd">
+      <span class="l1">Fleet Log</span>
+      <span class="l2" id="log-sub">—</span>
+    </div>
+    <div class="logfeed" id="logfeed"></div>
+  </div>
+</div>
+
+<div class="overlay" id="db-overlay">
+  <div class="modal">
+    <div class="modal-hd">
+      <div>
+        <div class="title">LOCAL DATABASE</div>
+        <div class="sub">issued tickets &amp; attestation tokens</div>
+      </div>
+      <div class="tabbar">
+        <div class="tab active" data-tab="tickets">Tickets <span id="tab-tickets-n"></span></div>
+        <div class="tab" data-tab="attestations">Attestations <span id="tab-attn-n"></span></div>
+      </div>
+      <button class="modal-close" id="db-close">×</button>
+    </div>
+    <div class="modal-body" id="db-body"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+
+// ----- palette helpers -----
+const STATUS = {
+  online:  { color: "var(--online)",  label: "ONLINE"  },
+  stale:   { color: "var(--stale)",   label: "STALE"   },
+  offline: { color: "var(--offline)", label: "OFFLINE" },
+};
+// Deterministic zone hue from zone_id — stable colour per zone across renders.
+const zoneColor = (id) => `oklch(0.68 0.18 ${(id * 47 + 130) % 360})`;
+
+const fmtUptime = (s) => {
+  if (s == null) return "—";
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  if (h >= 24) { const d = Math.floor(h / 24); return `${d}d ${h % 24}h`; }
+  return `${h}h ${String(m).padStart(2, "0")}m`;
+};
+const fmtAgo = (s) => s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ${s % 60}s ago`;
+const nf = (n) => (n == null ? "—" : n.toLocaleString());
+
+// Phone app's 4-tier battery policy (Notion Phase 7 · battery_tier_manager.dart):
+// ≥50% Active relay · 20–50% Passive relay · 10–20% Leaf · <10% Ticket-only.
+const BATTERY_MODES = [
+  { min: 50, label: "Active relay",  color: "var(--online)" },
+  { min: 20, label: "Passive relay", color: "oklch(0.80 0.15 110)" },
+  { min: 10, label: "Leaf mode",     color: "var(--stale)" },
+  { min: 0,  label: "Ticket-only",   color: "var(--offline)" },
+];
+const batteryMode = (pct) =>
+  pct == null ? null : BATTERY_MODES.find((m) => pct >= m.min);
+const clock = () => new Date().toTimeString().slice(0, 8);
+
+let state = { data: null, sel: null };
+
+// ----- rendering -----
+function render(data) {
+  state.data = data;
+  const t = data.totals;
+  $("#stat-nodes").textContent = `${t.nodes_online} / ${t.nodes} nodes`;
+  $("#stat-phones").textContent = `${nf(t.phones)} phones`;
+  $("#side-count").textContent = `${t.zones}Z · ${t.nodes}N`;
+  $("#tab-tickets-n").textContent = t.tickets_issued ? `· ${t.tickets_issued}` : "";
+  $("#tab-attn-n").textContent = t.attestations_issued ? `· ${t.attestations_issued}` : "";
+
+  // fleet-wide delivery rate from relay counters (see heartbeat-payload.md relay.*)
+  let recv = 0, acc = 0;
+  data.zones.forEach((z) => z.nodes.forEach((n) => {
+    if (n.relay) { recv += n.relay.received || 0; acc += n.relay.accepted || 0; }
+  }));
+  $("#stat-delivery").textContent = recv > 0 ? `${((acc / recv) * 100).toFixed(1)}% delivery` : "no relay yet";
+
+  // Fleet data is local either way; this says whether the venue can still
+  // reach the cloud — which is what the sync button depends on.
+  const mode = $("#stat-mode");
+  mode.textContent = data.mode === "online" ? "uplink up" : "uplink down";
+  mode.style.color = data.mode === "online" ? "var(--online)" : "var(--stale)";
+
+  renderSidebar(data);
+  renderZones(data);
+  renderLog(data);
+  if (state.sel) renderInspector(findNode(state.sel));
+}
+
+function findNode(id) {
+  for (const z of state.data.zones)
+    for (const n of z.nodes) if (n.node_id === id) return n;
+  return null;
+}
+
+function select(id) {
+  state.sel = (state.sel === id) ? null : id;
+  renderSidebar(state.data);
+  renderZones(state.data);
+  renderInspector(state.sel ? findNode(state.sel) : null);
+}
+
+function renderSidebar(data) {
+  const el = $("#nodelist");
+  el.innerHTML = "";
+  data.zones.forEach((z) => {
+    const zc = zoneColor(z.zone_id);
+    const g = document.createElement("div");
+    g.className = "zonegroup";
+    g.innerHTML = `<div class="zonegroup-hd">
+        <span class="zdot" style="background:${zc}"></span>
+        <span class="zname">${esc(z.zone_name)}</span>
+        <span class="zcount">${z.online_count}/${z.node_count}</span>
+      </div>`;
+    z.nodes.forEach((n) => {
+      const row = document.createElement("div");
+      row.className = "noderow" + (state.sel === n.node_id ? " sel" : "");
+      row.innerHTML = `<span class="sdot" style="background:${STATUS[n.status].color}"></span>
+        <span class="nlabel">${esc(n.node_id)}</span>
+        <span class="nmeta">${n.connected_phone_count}📱</span>`;
+      row.onclick = () => select(n.node_id);
+      g.appendChild(row);
+    });
+    el.appendChild(g);
+  });
+}
+
+function renderZones(data) {
+  const el = $("#zones");
+  el.innerHTML = "";
+  if (data.zones.length === 0) {
+    el.innerHTML = `<div style="color:var(--text-dim);font-family:var(--mono);font-size:13px;padding:30px">
+      No heartbeats received yet. Start a node — or seed the demo fleet:<br><br>
+      <span style="color:var(--text-mid)">python scripts/seed_noc_demo.py</span></div>`;
+    return;
+  }
+  data.zones.forEach((z) => {
+    const zc = zoneColor(z.zone_id);
+    const card = document.createElement("div");
+    card.className = "zonecard";
+    card.style.setProperty("--zc", zc);
+    const cluster = z.nodes.map((n) => {
+      const sc = STATUS[n.status].color;
+      const selCls = state.sel === n.node_id ? " sel" : "";
+      return `<div class="nodechip${selCls}" style="--glow:${sc}" data-id="${esc(n.node_id)}">
+          <div class="orb" style="border-color:${sc}"><i style="background:${zc}"></i></div>
+          <div class="cap"><b>${esc(shortId(n.node_id))}</b>${n.connected_phone_count}p</div>
+        </div>`;
+    }).join("");
+    card.innerHTML = `
+      <div class="zonecard-hd">
+        <span class="zbadge" style="background:${zc}"></span>
+        <span class="zttl">${esc(z.zone_name)}</span>
+        <span class="zid">zone ${z.zone_id}</span>
+        <span class="zstat" style="color:${STATUS[z.status].color}">${z.online_count}/${z.node_count} up · ${z.phone_count} phones</span>
+      </div>
+      <div class="nodecluster">${cluster}</div>`;
+    card.querySelectorAll(".nodechip").forEach((c) =>
+      c.onclick = () => select(c.dataset.id));
+    el.appendChild(card);
+  });
+}
+
+function meter(label, value, pct, unit, color) {
+  if (value == null) {
+    return `<div class="meter"><div class="barrow"><span class="lbl">${label}</span>
+      <span class="val" style="color:var(--text-faint)">n/a</span></div></div>`;
+  }
+  const c = color || "var(--online)";
+  return `<div class="meter"><div class="barrow"><span class="lbl">${label}</span>
+      <span class="val" style="color:${c}">${value}${unit || ""}</span></div>
+    <div class="bartrack"><div class="barfill" style="width:${Math.max(0, Math.min(100, pct))}%;background:${c}"></div></div></div>`;
+}
+
+function renderInspector(n) {
+  const el = $("#inspector");
+  if (!n) {
+    el.innerHTML = `<div class="insp-empty"><div class="ring"><i></i></div>
+      <p>Select a node<br>to inspect it</p></div>`;
+    return;
+  }
+  const sc = STATUS[n.status].color;
+  const zc = zoneColor(n.zone_id);
+
+  // Power: battery == null means mains / no battery — never render as 0% (payload rule).
+  let power;
+  if (n.battery == null) {
+    power = `<div class="tile mb10"><div class="barrow"><span class="lbl">Power</span>
+        <span class="val mono" style="color:oklch(0.66 0.06 240)">MAINS</span></div>
+      <div class="sub">no battery reported</div></div>`;
+  } else {
+    const p = n.battery.percent;
+    const bc = p == null ? "var(--text-mid)" : p > 50 ? "var(--online)" : p > 20 ? "var(--stale)" : "var(--offline)";
+    const chg = n.battery.charging === true ? " ⚡ charging" : n.battery.charging === false ? " · draining" : "";
+    power = `<div class="tile mb10"><div class="barrow"><span class="lbl">Power</span>
+        <span class="val mono" style="color:${bc}">${p == null ? "?" : p + "%"}${chg}</span></div>
+      <div class="bartrack"><div class="barfill" style="width:${p || 0}%;background:${bc}"></div></div>
+      <div class="sub">${esc(n.battery.source || "battery")}</div></div>`;
+  }
+
+  // Relay pipeline — the "extra" per-node counters, shown only in the drawer.
+  let relay = "";
+  if (n.relay) {
+    const r = n.relay, recv = r.received || 0;
+    const drop = r.dropped || 0;
+    const dropPct = recv > 0 ? (drop / recv) * 100 : 0;
+    const dc = dropPct < 10 ? "var(--online)" : dropPct < 25 ? "var(--stale)" : "var(--offline)";
+    const rows = [
+      ["received", r.received], ["accepted", r.accepted], ["dropped", r.dropped],
+      ["→ phones", r.relayed_to_phones], ["→ cross-zone", r.forwarded_cross_zone],
+      ["→ broadcast", r.broadcast_to_nodes], ["attest. cached", r.attestations_cached],
+    ].filter(([, v]) => v != null)
+     .map(([k, v]) => `<div class="kv"><span class="n">${k}</span><span class="r">${nf(v)}</span></div>`).join("");
+    relay = `<div class="tile"><div class="barrow"><span class="lbl">Relay · drop rate</span>
+        <span class="val" style="color:${dc}">${dropPct.toFixed(1)}%</span></div>
+      <div class="bartrack" style="margin-bottom:8px"><div class="barfill" style="width:${dropPct}%;background:${dc}"></div></div>
+      ${rows}</div>`;
+  } else {
+    relay = `<div class="tile"><div class="k">Relay</div><div class="sub">no relay since boot</div></div>`;
+  }
+
+  // Phone telemetry — per-phone location/battery pings relayed via this node.
+  let phoneTelemetry = "";
+  const reports = (n.phone_telemetry && n.phone_telemetry.reports) || [];
+  if (reports.length) {
+    const rows = reports.map((r) => {
+      const loc = (r.lat != null && r.lon != null)
+        ? `${r.lat.toFixed(5)}, ${r.lon.toFixed(5)}` : "not shared";
+      const mode = batteryMode(r.battery);
+      const batt = mode
+        ? `<span style="color:${mode.color}" title="${esc(r.battery + "% battery")}">${mode.label}</span>`
+        : `<span style="color:var(--text-faint)">no battery</span>`;
+      const chg = r.charging === true ? " ⚡" : "";
+      return `<div class="kv" title="${esc(r.peer_id)}">
+          <span class="n">${esc(shortId(r.peer_id))}</span>
+          <span class="r">${esc(loc)} · ${batt}${chg} · ${fmtAgo(r.age_s ?? 0)}</span>
+        </div>`;
+    }).join("");
+    phoneTelemetry = `<div class="tile mb10"><div class="k" style="margin-bottom:6px">Phone Telemetry · ${reports.length}</div>${rows}</div>`;
+  } else {
+    phoneTelemetry = `<div class="tile mb10"><div class="k">Phone Telemetry</div><div class="sub">no phone reports yet</div></div>`;
+  }
+
+  const sys = n.system || {};
+  const sysMeters = (sys.cpu_temp_c == null && sys.load_avg_1m == null &&
+                     sys.mem_used_percent == null && sys.disk_used_percent == null)
+    ? `<div class="sub">no system metrics from this platform</div>`
+    : meter("CPU temp", sys.cpu_temp_c, ((sys.cpu_temp_c || 0) / 85) * 100, "°C",
+            sys.cpu_temp_c > 70 ? "var(--stale)" : "var(--online)")
+      + meter("Load (1m)", sys.load_avg_1m, (sys.load_avg_1m || 0) * 25, "",
+              sys.load_avg_1m > 2 ? "var(--stale)" : "var(--online)")
+      + meter("Memory", sys.mem_used_percent, sys.mem_used_percent, "%",
+              sys.mem_used_percent > 85 ? "var(--stale)" : "var(--online)")
+      + meter("Disk", sys.disk_used_percent, sys.disk_used_percent, "%",
+              sys.disk_used_percent > 85 ? "var(--stale)" : "var(--online)");
+
+  el.innerHTML = `<div class="insp-content">
+    <div class="insp-hd">
+      <div class="icon" style="border:2px solid ${sc};box-shadow:0 0 14px ${sc}"><i style="background:${zc}"></i></div>
+      <div>
+        <div class="name">${esc(n.node_id)}</div>
+        <div class="status" style="color:${sc}">${STATUS[n.status].label} · ${fmtAgo(n.seconds_since_beat)}</div>
+      </div>
+    </div>
+
+    <div class="tile mb10"><div class="k">Zone</div>
+      <div class="v sm" style="color:${zc}">${esc(n.zone_name)} <span style="color:var(--text-dim)">(${n.zone_id})</span></div></div>
+
+    <div class="grid2">
+      <div class="tile"><div class="k">Phones</div><div class="v">${n.connected_phone_count}</div>
+        <div class="sub">${n.ble_count ?? "?"} BLE · ${n.wifi_count ?? "?"} WiFi</div></div>
+      <div class="tile"><div class="k">Uptime</div><div class="v sm">${fmtUptime(n.uptime_s)}</div>
+        <div class="sub">since boot</div></div>
+      <div class="tile"><div class="k">Mesh peers</div><div class="v">${n.batman_peer_count ?? "—"}</div>
+        <div class="sub">batman-adv</div></div>
+      <div class="tile"><div class="k">Relayed</div><div class="v">${n.relay ? nf(n.relay.accepted) : "—"}</div>
+        <div class="sub">accepted msgs</div></div>
+    </div>
+
+    ${power}
+
+    ${phoneTelemetry}
+
+    <div class="tile mb10"><div class="k" style="margin-bottom:8px">System</div>${sysMeters}</div>
+
+    ${relay}
+
+    <div style="margin-top:10px;font-size:9px;font-family:var(--mono);color:var(--text-faint);line-height:1.6">
+      hb v${n.sent_at ? "2" : "1"} · node clock ${n.sent_at ? esc(n.sent_at.slice(11, 19)) : "—"}<br>
+      ${esc(sys.platform || "platform unknown")}
+    </div>
+  </div>`;
+}
+
+// Derive a fleet log from current fleet health (real conditions, newest first).
+function renderLog(data) {
+  const feed = $("#logfeed");
+  const now = clock();
+  const events = [];
+  data.zones.forEach((z) => z.nodes.forEach((n) => {
+    if (n.status === "offline")
+      events.push({ c: "var(--offline)", m: `${n.node_id} OFFLINE — no beat for ${fmtAgo(n.seconds_since_beat)} (${z.zone_name})` });
+    else if (n.status === "stale")
+      events.push({ c: "var(--stale)", m: `${n.node_id} stale — last beat ${fmtAgo(n.seconds_since_beat)}` });
+    if (n.battery && n.battery.percent != null && n.battery.percent <= 20)
+      events.push({ c: "var(--stale)", m: `${n.node_id} battery low — ${n.battery.percent}% and draining` });
+    if (n.relay && n.relay.received > 0) {
+      const dp = (n.relay.dropped / n.relay.received) * 100;
+      if (dp >= 20) events.push({ c: "var(--offline)", m: `${n.node_id} high drop rate — ${dp.toFixed(0)}% (${z.zone_name})` });
+    }
+  }));
+  if (events.length === 0)
+    events.push({ c: "var(--online)", m: `all ${data.totals.nodes} nodes nominal across ${data.totals.zones} zones` });
+  events.push({ c: "var(--text-mid)", m: `${nf(data.totals.tickets_issued)} tickets · ${nf(data.totals.attestations_issued)} attestations issued` });
+
+  feed.innerHTML = events.map((e) =>
+    `<div class="logline"><span class="t">${now}</span><span class="m" style="color:${e.c}">${esc(e.m)}</span></div>`
+  ).join("");
+  $("#log-sub").textContent = `${data.totals.nodes} nodes · snapshot ${now}`;
+}
+
+// ----- database modal -----
+async function openDb(tab) {
+  $("#db-overlay").classList.add("open");
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === tab));
+  const body = $("#db-body");
+  body.innerHTML = `<div class="db-empty">loading…</div>`;
+  try {
+    const res = await fetch(`/api/db/${tab}`);
+    const j = await res.json();
+    body.innerHTML = tab === "tickets" ? ticketsTable(j.rows) : attnTable(j.rows);
+  } catch (e) {
+    body.innerHTML = `<div class="db-empty">failed to load: ${esc(String(e))}</div>`;
+  }
+}
+function ticketsTable(rows) {
+  if (!rows.length) return `<div class="db-empty">No tickets issued yet.</div>`;
+  return `<table class="db"><thead><tr>
+      <th>ticket_id</th><th>event</th><th>buyer pubkey</th><th>issued</th><th>expires</th></tr></thead><tbody>${
+    rows.map((r) => `<tr>
+      <td class="trunc" title="${esc(r.ticket_id)}">${esc(r.ticket_id)}</td>
+      <td>${esc(r.event_id)}</td>
+      <td class="trunc" title="${esc(r.buyer_pubkey)}">${esc(r.buyer_pubkey.slice(0, 20))}…</td>
+      <td>${ts(r.issued_at)}</td><td>${ts(r.expires_at)}</td></tr>`).join("")}</tbody></table>`;
+}
+function attnTable(rows) {
+  if (!rows.length) return `<div class="db-empty">No attestation tokens issued yet.</div>`;
+  return `<table class="db"><thead><tr>
+      <th>#</th><th>event</th><th>device pubkey</th><th>token</th><th>bytes</th><th>issued</th><th>expires</th></tr></thead><tbody>${
+    rows.map((r) => `<tr>
+      <td>${r.id}</td><td>${esc(r.event_id)}</td>
+      <td class="trunc" title="${esc(r.device_pubkey)}">${esc(r.device_pubkey.slice(0, 20))}…</td>
+      <td class="trunc chip-ev" title="${esc(r.token)}">${esc(r.token.slice(0, 28))}…</td>
+      <td>${r.token_bytes}</td><td>${ts(r.issued_at)}</td><td>${ts(r.expires_at)}</td></tr>`).join("")}</tbody></table>`;
+}
+const ts = (s) => new Date(s * 1000).toISOString().slice(5, 16).replace("T", " ");
+
+// ----- master directory sync ("fetch live user DB") -----
+// POSTs /admin/sync-from-master. The operator token rides along in the
+// httpOnly cookie set when the portal was opened, so there is nothing to
+// prompt for here; a 401 means the cookie expired and the page must reload.
+async function syncFromMaster() {
+  const btn = $("#btn-sync");
+  const status = $("#sync-status");
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = "⟳ Syncing…";
+  status.style.display = "";
+  status.textContent = "contacting master…";
+  try {
+    const res = await fetch("/admin/sync-from-master", { method: "POST" });
+    const j = await res.json();
+    if (!res.ok) {
+      if (res.status === 401) { location.reload(); return; }
+      throw new Error(j.detail || j.message || res.statusText);
+    }
+    const at = new Date(j.synced_at * 1000).toTimeString().slice(0, 8);
+    status.textContent = `synced ${at} · +${j.added} new, ${j.updated} updated, ${j.unchanged} unchanged (master: ${j.master_total})`;
+  } catch (e) {
+    status.textContent = `sync failed: ${e.message || e}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+$("#btn-sync") && ($("#btn-sync").onclick = syncFromMaster);
+
+// ----- utils -----
+function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function shortId(id) { return id.length > 8 ? id.replace(/^meshlink-/, "") : id; }
+
+// ----- boot / polling -----
+async function poll() {
+  try {
+    const res = await fetch("/api/overview");
+    render(await res.json());
+  } catch (e) { /* keep last good render */ }
+}
+// Deep links: #node=<id> pre-selects a node, #db opens the audit log —
+// so an operator can share a link straight to a node or the database.
+function applyHash() {
+  const h = location.hash;
+  if (h.startsWith("#node=")) { state.sel = decodeURIComponent(h.slice(6)); }
+  else if (h === "#db") { openDb("tickets"); }
+}
+window.addEventListener("hashchange", () => {
+  if (location.hash === "#db") openDb("tickets");
+});
+
+$("#btn-db").onclick = () => openDb("tickets");
+$("#db-close").onclick = () => $("#db-overlay").classList.remove("open");
+$("#db-overlay").onclick = (e) => { if (e.target.id === "db-overlay") $("#db-overlay").classList.remove("open"); };
+document.querySelectorAll(".tab").forEach((t) => t.onclick = () => openDb(t.dataset.tab));
+setInterval(() => { $("#stat-clock").textContent = clock(); }, 1000);
+$("#stat-clock").textContent = clock();
+applyHash();
+poll();
+setInterval(poll, 5000);
+</script>
+</body>
+</html>

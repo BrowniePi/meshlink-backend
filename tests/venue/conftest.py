@@ -16,6 +16,7 @@ def venue_env(tmp_path, monkeypatch):
     monkeypatch.setenv("VENUE_JWKS_CACHE", str(tmp_path / "jwks.json"))
     monkeypatch.setenv("VENUE_SUPABASE_JWT_SECRET", "test-hs256-secret")
     monkeypatch.setenv("VENUE_ORGANISER_KEY_HEX", "11" * 32)
+    monkeypatch.setenv("VENUE_NOC_TOKEN", "noc-test-token")
     config.get_settings.cache_clear()
     yield
     config.get_settings.cache_clear()

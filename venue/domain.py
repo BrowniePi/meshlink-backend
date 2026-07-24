@@ -307,7 +307,78 @@ def get_ticket(db: sqlite3.Connection, ticket_id: str) -> dict | None:
             "issued_at": row[3], "expires_at": row[4]}
 
 
-def record_heartbeat(db: sqlite3.Connection, node_id: str, payload: dict) -> None:
+def record_heartbeat(db: sqlite3.Connection, node_id: str, payload: dict,
+                     retain_per_node: int = 50) -> int:
+    """Store the beat locally and queue it for the cloud.
+
+    Storing locally is what lets the NOC render with the uplink down; the
+    outbox copy is what eventually reaches the Supabase heartbeats table.
+    """
+    received_at = _now()
+    db.execute(
+        "INSERT INTO heartbeats (node_id, payload, received_at)"
+        " VALUES (?, ?, ?)",
+        (node_id, json.dumps(payload), received_at),
+    )
+    # Telemetry is unbounded and the venue box is a Pi — keep a short tail per
+    # node and drop the rest. The portal only ever reads the newest row.
+    db.execute(
+        "DELETE FROM heartbeats WHERE node_id = ? AND id NOT IN"
+        " (SELECT id FROM heartbeats WHERE node_id = ?"
+        "  ORDER BY received_at DESC, id DESC LIMIT ?)",
+        (node_id, node_id, max(1, retain_per_node)),
+    )
     _enqueue(db, "heartbeat",
-             {"node_id": node_id, "payload": payload, "received_at": _now()})
+             {"node_id": node_id, "payload": payload,
+              "received_at": received_at})
     db.commit()
+    return received_at
+
+
+def latest_heartbeats(db: sqlite3.Connection) -> list[tuple]:
+    """Newest beat per node as (node_id, payload, received_at)."""
+    rows = db.execute(
+        "SELECT h.node_id, h.payload, h.received_at FROM heartbeats h"
+        " JOIN (SELECT node_id, MAX(id) AS max_id FROM heartbeats"
+        "       GROUP BY node_id) m ON h.id = m.max_id"
+        " ORDER BY h.node_id"
+    ).fetchall()
+    return [(r[0], r[1], r[2]) for r in rows]
+
+
+def record_attestation(db: sqlite3.Connection, attestation: dict) -> None:
+    db.execute(
+        "INSERT INTO attestations (ticket_id, event_id, device_pubkey, token,"
+        " token_bytes, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (attestation["ticket_id"], attestation["event_id"],
+         attestation["device_pubkey"], attestation["token"],
+         attestation["token_bytes"], attestation["issued_at"],
+         attestation["expires_at"]),
+    )
+    _enqueue(db, "attestation", attestation)
+    db.commit()
+
+
+def list_tickets(db: sqlite3.Connection) -> list[dict]:
+    rows = db.execute(
+        "SELECT ticket_id, event_id, buyer_pubkey, issued_at, expires_at"
+        " FROM tickets ORDER BY issued_at DESC"
+    ).fetchall()
+    return [{"ticket_id": r[0], "event_id": r[1], "buyer_pubkey": r[2],
+             "issued_at": r[3], "expires_at": r[4]} for r in rows]
+
+
+def list_attestations(db: sqlite3.Connection) -> list[dict]:
+    rows = db.execute(
+        "SELECT id, ticket_id, event_id, device_pubkey, token, token_bytes,"
+        " issued_at, expires_at FROM attestations ORDER BY issued_at DESC"
+    ).fetchall()
+    return [{"id": r[0], "ticket_id": r[1], "event_id": r[2],
+             "device_pubkey": r[3], "token": r[4], "token_bytes": r[5],
+             "issued_at": r[6], "expires_at": r[7]} for r in rows]
+
+
+def count_rows(db: sqlite3.Connection, table: str) -> int:
+    if table not in ("tickets", "attestations", "profiles", "heartbeats"):
+        raise ValueError(f"refusing to count unknown table {table}")
+    return db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608
