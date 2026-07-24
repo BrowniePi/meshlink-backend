@@ -117,3 +117,67 @@ def test_probe_flips_online(db):
     assert worker.probe() is True
     worker = _worker(db, {("GET", "/auth/v1/health"): (503, {})})
     assert worker.probe() is False
+
+
+# --- operator-triggered directory sync ------------------------------------------
+
+def _profile(username, curve="aa", ed="bb", created=1000):
+    return {"username": username, "curve25519_pub": curve * 32,
+            "ed25519_pub": ed * 32, "created_at": created}
+
+
+def _profiles_response(rows):
+    return {("GET", "/rest/v1/profiles"): (200, rows)}
+
+
+def test_sync_profiles_reports_added_updated_unchanged(db):
+    seed_user(db, "alice")                       # unchanged
+    seed_user(db, "bob")                         # will change key
+    worker = _worker(db, _profiles_response([
+        _profile("alice"),
+        _profile("bob", curve="cc"),
+        _profile("carol"),
+    ]))
+    worker.online = True
+
+    result = worker.sync_profiles()
+    assert result["added"] == 1
+    assert result["updated"] == 1
+    assert result["unchanged"] == 1
+    assert result["master_total"] == 3
+
+    names = [r[0] for r in db.execute(
+        "SELECT username FROM profiles ORDER BY username").fetchall()]
+    assert names == ["alice", "bob", "carol"]
+    assert db.execute("SELECT curve25519_pub FROM profiles WHERE username='bob'"
+                      ).fetchone()[0] == "cc" * 32
+
+
+def test_sync_profiles_is_idempotent(db):
+    worker = _worker(db, _profiles_response([_profile("alice")]))
+    worker.online = True
+
+    worker.sync_profiles()
+    second = worker.sync_profiles()
+    assert (second["added"], second["updated"], second["unchanged"]) == (0, 0, 1)
+
+
+def test_sync_profiles_never_empties_the_directory(db):
+    # Upsert, not delete-then-insert: phones read this table while it syncs.
+    seed_user(db, "alice")
+    worker = _worker(db, _profiles_response([]))
+    worker.online = True
+
+    worker.sync_profiles()
+    assert db.execute("SELECT COUNT(*) FROM profiles").fetchone()[0] == 1
+
+
+def test_sync_profiles_requires_the_uplink(db):
+    import pytest
+
+    from venue.sync import UplinkDown
+
+    worker = _worker(db, {("GET", "/auth/v1/health"): (503, {})})
+    worker.online = False
+    with pytest.raises(UplinkDown):
+        worker.sync_profiles()

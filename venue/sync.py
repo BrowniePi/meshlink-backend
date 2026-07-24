@@ -19,6 +19,7 @@ import json
 import logging
 import sqlite3
 import threading
+import time
 
 import httpx
 
@@ -27,6 +28,10 @@ from .config import get_settings
 
 logger = logging.getLogger(__name__)
 
+
+class UplinkDown(Exception):
+    """Raised when an operator-triggered sync needs the uplink and it is gone."""
+
 _PULL_TABLES = {
     "profiles": "username, curve25519_pub, ed25519_pub, created_at",
     "friendships": "user_a, user_b, state, a_shares_loc, b_shares_loc, updated_at",
@@ -34,7 +39,12 @@ _PULL_TABLES = {
     "relay_messages": "id, from_user, to_user, ciphertext, created_at",
     "events": "event_id, name",
     "tickets": "ticket_id, event_id, buyer_pubkey, issued_at, expires_at",
+    "attestations": ("id, ticket_id, event_id, device_pubkey, token,"
+                     " token_bytes, issued_at, expires_at"),
 }
+
+# Heartbeats are deliberately absent: nodes beat at the venue, so the local
+# rows are the authoritative copy and a wholesale pull would erase them.
 
 
 class SyncWorker:
@@ -117,6 +127,11 @@ class SyncWorker:
         if op == "ticket":
             return self._rest("POST", "/rest/v1/tickets", body=payload,
                               prefer="resolution=ignore-duplicates,return=minimal")
+        if op == "attestation":
+            # id is cloud-assigned; sending the local rowid would collide.
+            return self._rest("POST", "/rest/v1/attestations", body={
+                k: v for k, v in payload.items() if k != "id"
+            }, prefer="resolution=ignore-duplicates,return=minimal")
         if op == "heartbeat":
             return self._rest("POST", "/rest/v1/heartbeats", body={
                 "node_id": payload["node_id"], "payload": payload["payload"],
@@ -168,6 +183,56 @@ class SyncWorker:
                            for c in cols) for r in rows],
                 )
                 self.db.commit()
+
+    # --- operator-triggered directory sync ---------------------------------------
+
+    def sync_profiles(self) -> dict:
+        """Pull the live user directory into the local node-syncable copy.
+
+        The NOC's "fetch live user DB" button. Distinct from pull_down's
+        wholesale replace in two ways that matter to an operator: it upserts
+        rather than delete-then-insert, so the directory is never momentarily
+        empty while phones are reading it, and it reports what actually
+        changed. Idempotent — running it twice changes nothing the second time.
+        """
+        if not self.online and not self.probe():
+            raise UplinkDown("venue has no uplink to the master directory")
+        resp = self._rest("GET", "/rest/v1/profiles",
+                          params={"select": _PULL_TABLES["profiles"]})
+        resp.raise_for_status()
+        master = resp.json()
+
+        with self.db_lock:
+            local = {r[0]: (r[1], r[2], r[3]) for r in self.db.execute(
+                "SELECT username, curve25519_pub, ed25519_pub, created_at"
+                " FROM profiles").fetchall()}
+            added = updated = unchanged = 0
+            for row in master:
+                key = (row["curve25519_pub"], row["ed25519_pub"],
+                       row["created_at"])
+                current = local.get(row["username"])
+                if current == key:
+                    unchanged += 1
+                    continue
+                self.db.execute(
+                    "INSERT INTO profiles (username, curve25519_pub,"
+                    " ed25519_pub, created_at) VALUES (?, ?, ?, ?)"
+                    " ON CONFLICT (username) DO UPDATE SET"
+                    " curve25519_pub = excluded.curve25519_pub,"
+                    " ed25519_pub = excluded.ed25519_pub,"
+                    " created_at = excluded.created_at",
+                    (row["username"], *key),
+                )
+                if current is None:
+                    added += 1
+                else:
+                    updated += 1
+            self.db.commit()
+
+        result = {"added": added, "updated": updated, "unchanged": unchanged,
+                  "master_total": len(master), "synced_at": int(time.time())}
+        logger.info("directory sync from master: %s", result)
+        return result
 
     # --- loop ------------------------------------------------------------------
 

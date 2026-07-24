@@ -9,10 +9,16 @@ dependencies = [
     "pyjwt>=2.9",
     "cryptography>=43",
     "httpx>=0.27",
+    "python-dotenv>=1.0",
 ]
 
 [tool.setuptools.packages.find]
 include = ["venue*"]
+
+# The NOC portal is a data file, not a module — without this it is dropped
+# from a non-editable install and /noc 500s on a missing template.
+[tool.setuptools.package-data]
+venue = ["noc_portal.html"]
 
 [project.optional-dependencies]
 dev = [
